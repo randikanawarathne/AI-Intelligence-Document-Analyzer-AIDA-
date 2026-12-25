@@ -26,7 +26,7 @@ class AIDAApp {
     this.initDropZone();
     this.initSettings();
     this.initKnowledgeMap();
-    this.initSampleLogs();
+    this.logEvent('Session started');
 
     // Check backend health
     await this.syncHealth();
@@ -283,8 +283,8 @@ class AIDAApp {
         const data = await res.json();
         this.isBackendOnline = true;
         if (statusDot) statusDot.className = 'status-dot';
-        if (statusText) statusText.textContent = `FastAPI Online (${data.vectors || 0} vecs)`;
-        if (modelPill) modelPill.textContent = data.active_provider || 'Hybrid Neural RAG';
+        if (statusText) statusText.textContent = `FastAPI Online (${data.chunks || 0} chunks)`;
+        if (modelPill) modelPill.textContent = data.active_provider || 'Unknown';
 
         this.updateDashboardMetrics(data);
         return;
@@ -293,8 +293,8 @@ class AIDAApp {
 
     this.isBackendOnline = false;
     if (statusDot) statusDot.className = 'status-dot standalone';
-    if (statusText) statusText.textContent = 'In-Browser Cloud RAG';
-    if (modelPill) modelPill.textContent = 'Client Neural Engine';
+    if (statusText) statusText.textContent = 'Backend offline';
+    if (modelPill) modelPill.textContent = 'Browser keyword search';
   }
 
   updateDashboardMetrics(healthData) {
@@ -307,6 +307,11 @@ class AIDAApp {
     if (docEl && healthData.documents !== undefined) {
       docEl.textContent = healthData.documents.toLocaleString();
     }
+    document.querySelectorAll('[data-engine]').forEach(el => { el.textContent = healthData.vector_engine; });
+    const uptimeEl = document.getElementById('sys-uptime');
+    if (uptimeEl) uptimeEl.textContent = `${Math.round(healthData.uptime_seconds / 60)} min`;
+    const providerEl = document.getElementById('sys-provider');
+    if (providerEl) providerEl.textContent = healthData.active_provider;
   }
 
   async loadCorpusData() {
@@ -401,6 +406,7 @@ class AIDAApp {
           const data = await res.json();
           docMeta = data.document;
           this.showToast(`✓ Ingested '${file.name}' (${data.chunks} chunks)`, 'success');
+          this.logEvent(`POST /upload: ${file.name}, ${data.chunks} chunks`);
         } else {
           // Client-side parser fallback
           const parsed = await window.docParser.parseFile(file);
@@ -439,7 +445,7 @@ class AIDAApp {
 
     const sampleDocs = [
       {
-        name: 'APT29_CozyBear_Cyber_Espionage_Q1.pdf',
+        name: 'APT29_CozyBear_Cyber_Espionage_Q1.txt',
         text: `EXECUTIVE INTELLIGENCE ADVISORY: APT29 (Cozy Bear) Activity Analysis.
 Threat actor APT29, associated with foreign intelligence, executed targeted spear-phishing campaigns against Department of Defense and Treasury agencies.
 Attackers leveraged CVE-2024-38812 and exploited compromised VPN gateway 194.26.29.112 located in Frankfurt, Germany.
@@ -447,7 +453,7 @@ The threat group exfiltrated credential hashes and initiated unauthorized crypto
 Remediation mandates isolating domain auth-gateway-internal.com and updating zero-trust firewall rules across North American and European operations.`,
       },
       {
-        name: 'Project_Bluebird_Financial_Audit_2025.docx',
+        name: 'Project_Bluebird_Financial_Audit_2025.txt',
         text: `INTERNAL INVESTIGATION REPORT: Project Bluebird Financial Discrepancies.
 A forensic accounting review of international procurement records revealed anomalous transactions within Department_B supply chains.
 Multiple wire payments totaling $12,800,000 EUR were routed through Swiss Bank Zurich to Shell Entity Alpha Inc registered in Geneva, Switzerland.
@@ -534,14 +540,17 @@ Mitigation protocols require immediate patch deployment and continuous network t
     const cves = (this.entities.cves || []).length;
     const ips = (this.entities.ips || []).length;
 
+    const threatEl = document.getElementById('metric-threats');
+    if (threatEl) threatEl.textContent = threats + cves;
+
     const maxVal = Math.max(orgs, threats, locations, cves, ips, 1);
 
     const items = [
-      { label: 'Organizations & Agencies', val: orgs || 12, color: 'var(--blue)' },
-      { label: 'Threat Actors & APTs', val: threats || 6, color: 'var(--crimson)' },
-      { label: 'Jurisdictions & Locales', val: locations || 8, color: 'var(--purple)' },
-      { label: 'CVE Vulnerabilities', val: cves || 5, color: '#ef4444' },
-      { label: 'Network IOCs & Endpoints', val: ips || 14, color: 'var(--emerald)' },
+      { label: 'Organizations & Agencies', val: orgs, color: 'var(--blue)' },
+      { label: 'Threat Actors & APTs', val: threats, color: 'var(--crimson)' },
+      { label: 'Jurisdictions & Locales', val: locations, color: 'var(--purple)' },
+      { label: 'CVE Vulnerabilities', val: cves, color: '#ef4444' },
+      { label: 'Network IOCs & Endpoints', val: ips, color: 'var(--emerald)' },
     ];
 
     container.innerHTML = items.map(item => {
@@ -679,7 +688,7 @@ Mitigation protocols require immediate patch deployment and continuous network t
 
   async executeDossierExport(format) {
     const title = document.getElementById('dossier-title-input')?.value || 'AIDA Intelligence Assessment';
-    const classification = document.getElementById('dossier-classification-select')?.value || 'CONFIDENTIAL // NOFORN';
+    const classification = document.getElementById('dossier-classification-select')?.value || 'INTERNAL';
 
     const payload = {
       title,
@@ -816,32 +825,22 @@ Mitigation protocols require immediate patch deployment and continuous network t
     this.syncHealth();
   }
 
-  initSampleLogs() {
-    const term = document.getElementById('systems-terminal-body');
-    if (!term) return;
-
-    this.logs = [
-      { time: '08:14:02', level: 'INFO', msg: 'AIDA System Core online (v2.0.0)' },
-      { time: '08:14:03', level: 'INFO', msg: 'FAISS FlatIP and Vector Engine ready' },
-      { time: '08:14:04', level: 'INFO', msg: 'Firebase Cloud synchronization initialized' },
-      { time: '08:15:10', level: 'INFO', msg: 'Executive Light Theme active' }
-    ];
-
+  logEvent(msg, level = 'INFO') {
+    this.logs.push({ time: new Date().toLocaleTimeString([], { hour12: false }), level, msg });
+    if (this.logs.length > 80) this.logs.shift();
     this.renderLogs();
+  }
 
-    setInterval(() => {
-      const now = new Date();
-      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-      const sampleEvents = [
-        { time: timeStr, level: 'INFO', msg: `POST /query — Vector similarity computed in ${(2 + Math.random() * 4).toFixed(1)}ms` },
-        { time: timeStr, level: 'INFO', msg: `Knowledge Map force-directed topology updated (60fps)` },
-        { time: timeStr, level: 'INFO', msg: `Subsystem heartbeat nominal — Cloud database sync OK` },
-      ];
-      const ev = sampleEvents[Math.floor(Math.random() * sampleEvents.length)];
-      this.logs.push(ev);
-      if (this.logs.length > 80) this.logs.shift();
-      this.renderLogs();
-    }, 5000);
+  recordQuery(data) {
+    const latency = `${data.latency_ms}ms`;
+    document.querySelectorAll('[data-latency]').forEach(el => { el.textContent = latency; });
+    const method = data.citations?.[0]?.method || 'no match';
+    this.logEvent(`POST /query: ${(data.citations || []).length} passages, ${method}, ${latency}`);
+  }
+
+  async runDiagnostics() {
+    await this.syncHealth();
+    this.showToast(this.isBackendOnline ? 'Backend is reachable' : 'Backend is not reachable', this.isBackendOnline ? 'success' : 'error');
   }
 
   renderLogs() {

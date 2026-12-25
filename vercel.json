@@ -40,6 +40,10 @@
       "dest": "api/index.py"
     },
     {
+      "src": "/ollama/status",
+      "dest": "api/index.py"
+    },
+    {
       "src": "/stats",
       "dest": "api/index.py"
     },

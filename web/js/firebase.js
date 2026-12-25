@@ -24,19 +24,9 @@ class FirebaseService {
       } catch (e) {}
     }
 
-    // Default sample/fallback config structure
-    if (!config) {
-      config = {
-        apiKey: "AIzaSyDemoAIDAKey2026",
-        authDomain: "aida-intelligence.firebaseapp.com",
-        projectId: "aida-intelligence",
-        storageBucket: "aida-intelligence.appspot.com",
-        messagingSenderId: "1029384756",
-        appId: "1:1029384756:web:aida2026demo"
-      };
-    }
+    // Without a config from Settings, stay local: never send data to a placeholder project
 
-    if (window.firebase && window.firebase.initializeApp) {
+    if (config && window.firebase && window.firebase.initializeApp) {
       try {
         if (!window.firebase.apps.length) {
           window.firebase.initializeApp(config);
@@ -52,7 +42,7 @@ class FirebaseService {
               email: user.email,
               displayName: user.displayName || user.email.split('@')[0],
               role: 'Lead Intelligence Analyst',
-              clearance: 'TOP SECRET // SI-TK',
+              clearance: 'Signed in',
               photoURL: user.photoURL || null
             };
             localStorage.setItem('aida_user', JSON.stringify(this.currentUser));
@@ -114,7 +104,7 @@ class FirebaseService {
       email: email,
       displayName: displayName,
       role: role,
-      clearance: 'TOP SECRET // NOFORN',
+      clearance: 'Demo user',
       photoURL: null,
       isDemo: true
     };
@@ -137,7 +127,7 @@ class FirebaseService {
   // ── Cloud Firestore Persistence ───────────────────────────────────
 
   async syncDocumentToCloud(docMeta) {
-    if (this.isInitialized && this.db && this.currentUser) {
+    if (this.isInitialized && this.db && this.currentUser && !this.currentUser.isDemo) {
       try {
         await this.db.collection('users').doc(this.currentUser.uid).collection('documents').doc(docMeta.name).set({
           ...docMeta,
@@ -155,7 +145,7 @@ class FirebaseService {
   }
 
   async syncChatToCloud(chatMessage) {
-    if (this.isInitialized && this.db && this.currentUser) {
+    if (this.isInitialized && this.db && this.currentUser && !this.currentUser.isDemo) {
       try {
         await this.db.collection('users').doc(this.currentUser.uid).collection('chats').add({
           ...chatMessage,
@@ -166,7 +156,7 @@ class FirebaseService {
   }
 
   async saveDossierToCloud(dossier) {
-    if (this.isInitialized && this.db && this.currentUser) {
+    if (this.isInitialized && this.db && this.currentUser && !this.currentUser.isDemo) {
       try {
         const ref = await this.db.collection('users').doc(this.currentUser.uid).collection('dossiers').add({
           ...dossier,
@@ -182,7 +172,7 @@ class FirebaseService {
   }
 
   async loadCloudDossiers() {
-    if (this.isInitialized && this.db && this.currentUser) {
+    if (this.isInitialized && this.db && this.currentUser && !this.currentUser.isDemo) {
       try {
         const snap = await this.db.collection('users').doc(this.currentUser.uid).collection('dossiers').orderBy('createdAt', 'desc').limit(20).get();
         return snap.docs.map(d => ({ id: d.id, ...d.data() }));
