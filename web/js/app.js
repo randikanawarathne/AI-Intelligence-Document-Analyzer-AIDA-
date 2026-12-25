@@ -6,7 +6,8 @@
 class AIDAApp {
   constructor() {
     this.currentView = 'dashboard';
-    this.documents = [];
+    // Documents live in this browser tab only. The server stores nothing.
+    this.documents = JSON.parse(sessionStorage.getItem('aida_documents') || '[]');
     this.entities = {};
     this.graph = null;
     this.logs = [];
@@ -283,7 +284,7 @@ class AIDAApp {
         const data = await res.json();
         this.isBackendOnline = true;
         if (statusDot) statusDot.className = 'status-dot';
-        if (statusText) statusText.textContent = `FastAPI Online (${data.chunks || 0} chunks)`;
+        if (statusText) statusText.textContent = `FastAPI Online (${this.allChunks().length} chunks)`;
         if (modelPill) modelPill.textContent = data.active_provider || 'Unknown';
 
         this.updateDashboardMetrics(data);
@@ -301,12 +302,8 @@ class AIDAApp {
     const vecEl = document.getElementById('metric-total-vectors');
     const docEl = document.getElementById('metric-total-docs');
 
-    if (vecEl && healthData.vectors !== undefined) {
-      vecEl.textContent = healthData.vectors.toLocaleString();
-    }
-    if (docEl && healthData.documents !== undefined) {
-      docEl.textContent = healthData.documents.toLocaleString();
-    }
+    if (vecEl) vecEl.textContent = this.allChunks().length.toLocaleString();
+    if (docEl) docEl.textContent = this.documents.length.toLocaleString();
     document.querySelectorAll('[data-engine]').forEach(el => { el.textContent = healthData.vector_engine; });
     const uptimeEl = document.getElementById('sys-uptime');
     if (uptimeEl) uptimeEl.textContent = `${Math.round(healthData.uptime_seconds / 60)} min`;
@@ -314,35 +311,38 @@ class AIDAApp {
     if (providerEl) providerEl.textContent = healthData.active_provider;
   }
 
-  async loadCorpusData() {
+  allChunks() {
+    return this.documents.flatMap(d => d.chunks_data || []);
+  }
+
+  saveDocument(doc) {
+    this.documents = this.documents.filter(d => d.name !== doc.name).concat(doc);
+    this.persistDocuments();
+  }
+
+  persistDocuments() {
     try {
-      const apiBase = this.getApiBase();
-      const [docRes, entRes, graphRes] = await Promise.all([
-        fetch(`${apiBase}/documents`),
-        fetch(`${apiBase}/intel/entities`),
-        fetch(`${apiBase}/intel/graph`),
-      ]);
-
-      if (docRes.ok) {
-        const dData = await docRes.json();
-        this.documents = dData.documents || [];
-        this.renderDocumentsTable();
-      }
-
-      if (entRes.ok) {
-        const eData = await entRes.json();
-        this.entities = eData.entities || {};
-        this.renderEntityBars();
-      }
-
-      if (graphRes.ok) {
-        const gData = await graphRes.json();
-        if (this.graph) {
-          this.graph.setData(gData);
-        }
-      }
+      sessionStorage.setItem('aida_documents', JSON.stringify(this.documents));
     } catch (e) {
-      this.renderDocumentsTable();
+      this.showToast('These documents are too large to survive a page reload', 'info');
+    }
+  }
+
+  async loadCorpusData() {
+    this.renderDocumentsTable();
+    try {
+      const res = await fetch(`${this.getApiBase()}/intel/corpus`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chunks: this.allChunks() })
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      this.entities = data.entities || {};
+      this.renderEntityBars();
+      if (this.graph) this.graph.setData(data.graph);
+    } catch (e) {
+      console.warn('Entity analysis failed:', e);
     }
   }
 
@@ -405,6 +405,7 @@ class AIDAApp {
 
           const data = await res.json();
           docMeta = data.document;
+          this.saveDocument(docMeta);
           this.showToast(`✓ Ingested '${file.name}' (${data.chunks} chunks)`, 'success');
           this.logEvent(`POST /upload: ${file.name}, ${data.chunks} chunks`);
         } else {
@@ -419,13 +420,14 @@ class AIDAApp {
             chunks_data: parsed.chunks,
             entities: parsed.entities
           };
-          this.documents.push(docMeta);
+          this.saveDocument(docMeta);
           this.showToast(`✓ Client Indexed '${file.name}' (${parsed.chunks.length} chunks)`, 'success');
         }
 
         // Sync to Cloud Firestore if enabled
         if (window.firebaseService && docMeta) {
-          await window.firebaseService.syncDocumentToCloud(docMeta);
+          const { chunks_data, ...meta } = docMeta;
+          await window.firebaseService.syncDocumentToCloud(meta);
         }
 
         if (window.soundEngine) window.soundEngine.playSuccess();
@@ -579,30 +581,6 @@ Mitigation protocols require immediate patch deployment and continuous network t
     bodyEl.innerHTML = `<div style="text-align:center; padding:20px; color:var(--emerald);">Loading chunks...</div>`;
     modal.classList.add('open');
 
-    try {
-      const res = await fetch(`${this.getApiBase()}/documents/${encodeURIComponent(filename)}/preview`);
-      if (res.ok) {
-        const data = await res.json();
-        bodyEl.innerHTML = `
-          <div style="margin-bottom:16px; font-size:12px; color:var(--text-muted);">
-            Total Chunks: <strong style="color:var(--emerald);">${data.chunk_count}</strong>
-          </div>
-          <div style="display:flex; flex-direction:column; gap:12px;">
-            ${data.chunks.map((c, i) => `
-              <div class="citation-chunk-box">
-                <div class="chunk-tag-row">
-                  <span class="chunk-tag">CHUNK 0${i + 1}</span>
-                  <span style="font-size:10px; color:var(--text-muted); font-family:var(--font-mono);">${c.token_count || 0} tokens</span>
-                </div>
-                <div class="chunk-text-content">${this.escapeHtml(c.text)}</div>
-              </div>
-            `).join('')}
-          </div>
-        `;
-        return;
-      }
-    } catch (e) {}
-
     const local = this.documents.find(d => d.name === filename);
     if (local && local.chunks_data) {
       bodyEl.innerHTML = `
@@ -637,13 +615,8 @@ Mitigation protocols require immediate patch deployment and continuous network t
   async deleteDocumentByName(filename) {
     if (!confirm(`Remove document '${filename}' from the knowledge base?`)) return;
 
-    try {
-      if (this.isBackendOnline) {
-        await fetch(`${this.getApiBase()}/documents/${encodeURIComponent(filename)}`, { method: 'DELETE' });
-      }
-    } catch (e) {}
-
     this.documents = this.documents.filter(d => d.name !== filename);
+    this.persistDocuments();
     this.showToast(`Deleted '${filename}'`, 'info');
     await this.loadCorpusData();
     await this.syncHealth();
@@ -693,7 +666,7 @@ Mitigation protocols require immediate patch deployment and continuous network t
     const payload = {
       title,
       classification,
-      documents: this.documents,
+      documents: this.documents.map(({ chunks_data, ...meta }) => meta),
       entities: this.entities
     };
 

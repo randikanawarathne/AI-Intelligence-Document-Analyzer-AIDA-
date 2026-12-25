@@ -102,11 +102,7 @@ https://aida-document-analyzer.vercel.app
     { "src": "/health", "dest": "api/index.py" },
     { "src": "/upload", "dest": "api/index.py" },
     { "src": "/query", "dest": "api/index.py" },
-    { "src": "/documents", "dest": "api/index.py" },
-    { "src": "/documents/(.*)", "dest": "api/index.py" },
     { "src": "/intel/(.*)", "dest": "api/index.py" },
-    { "src": "/stats", "dest": "api/index.py" },
-    { "src": "/export/(.*)", "dest": "api/index.py" },
     { "src": "/css/(.*)", "dest": "/web/css/$1" },
     { "src": "/js/(.*)", "dest": "/web/js/$1" },
     { "src": "/(.*)", "dest": "/web/$1" }
@@ -117,6 +113,6 @@ https://aida-document-analyzer.vercel.app
 ---
 
 ## ⚡ Serverless Persistence Note
-On Vercel, serverless compute functions are ephemeral (stateless).
-- **Client-Side Persistence**: In-browser document indexing and LocalStorage cache your documents, queries, and dossiers locally.
-- **Cloud Firestore**: When configured in **Settings** or `.env`, documents and chat histories automatically sync to **Firebase Cloud Firestore** for persistent multi-device access across serverless invocations.
+Vercel can send each request to a different server, and those servers do not share memory. AIDA therefore stores no documents on the server:
+- **Browser tab:** document chunks are kept in `sessionStorage` and sent with each question. They disappear when the tab closes.
+- **Cloud Firestore (optional):** if you add a Firebase config in **Settings**, AIDA also syncs document details and a 300-character preview, but not the full text.

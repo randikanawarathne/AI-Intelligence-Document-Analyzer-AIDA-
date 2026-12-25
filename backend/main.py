@@ -5,10 +5,12 @@ Next-Generation Multi-Provider RAG & Intelligence Analysis Backend
 
 import os
 import io
+import hashlib
 import re
 import time
 import json
 import logging
+from collections import Counter
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timezone
 from pathlib import Path
@@ -52,13 +54,6 @@ except Exception:
     ENC = None
 
 try:
-    import faiss
-    HAS_FAISS = True
-except Exception:
-    HAS_FAISS = False
-    logger.warning("FAISS not installed or failed to load. Using High-Performance NumPy Vector Space fallback.")
-
-try:
     from sklearn.feature_extraction.text import TfidfVectorizer
     from sklearn.metrics.pairwise import cosine_similarity
     HAS_SKLEARN = True
@@ -85,12 +80,7 @@ CONFIG = {
 }
 
 START_TIME = time.time()
-chunk_store: List[Dict[str, Any]] = []
-doc_registry: List[Dict[str, Any]] = []
-vector_store: Optional[np.ndarray] = None  # Float32 normalized embeddings matrix
-tfidf_vectorizer: Optional[Any] = None
-tfidf_matrix: Optional[Any] = None
-faiss_index: Optional[Any] = None
+embedding_cache: Dict[Any, np.ndarray] = {}  # keyed by text hash, so follow-up questions only embed the question
 
 # ── Entity Extraction Regex Patterns (Cyber & Intelligence NER) ──────
 PATTERNS = {
@@ -145,7 +135,7 @@ def chunk_text(text: str, source: str) -> List[Dict[str, Any]]:
             end = min(start + chunk_size, len(tokens))
             chunk_tokens = tokens[start:end]
             chunk_str = ENC.decode(chunk_tokens)
-            cid = len(chunk_store) + len(chunks)
+            cid = len(chunks)
             ents = extract_entities(chunk_str)
             chunks.append({
                 "chunk_id": cid,
@@ -163,7 +153,7 @@ def chunk_text(text: str, source: str) -> List[Dict[str, Any]]:
         while start < len(words):
             end = min(start + chunk_size, len(words))
             chunk_str = " ".join(words[start:end])
-            cid = len(chunk_store) + len(chunks)
+            cid = len(chunks)
             ents = extract_entities(chunk_str)
             chunks.append({
                 "chunk_id": cid,
@@ -317,103 +307,56 @@ def compute_embeddings(texts: List[str]) -> Optional[np.ndarray]:
     return None
 
 
-def rebuild_index():
-    """Rebuilds FAISS index, NumPy vector matrix, and TF-IDF fallback matrix."""
-    global vector_store, tfidf_vectorizer, tfidf_matrix, faiss_index
-
-    if not chunk_store:
-        vector_store = None
-        tfidf_vectorizer = None
-        tfidf_matrix = None
-        faiss_index = None
-        return
-
-    # Drop old vectors first, so a failed embedding call cannot leave stale ones behind
-    vector_store = None
-    faiss_index = None
-    all_texts = [c["text"] for c in chunk_store]
-
-    # Rebuild TF-IDF
-    if HAS_SKLEARN and all_texts:
-        try:
-            tfidf_vectorizer = TfidfVectorizer(ngram_range=(1, 2), stop_words="english", max_features=10000)
-            tfidf_matrix = tfidf_vectorizer.fit_transform(all_texts)
-        except Exception as e:
-            logger.error(f"TF-IDF rebuild error: {e}")
-
-    # Rebuild Dense Embeddings (Ollama / Dense vectors)
-    dense_vecs = compute_embeddings(all_texts)
-    if dense_vecs is not None:
-        vector_store = dense_vecs
-        if HAS_FAISS:
-            try:
-                dim = dense_vecs.shape[1]
-                idx = faiss.IndexFlatIP(dim)
-                idx.add(dense_vecs)
-                faiss_index = idx
-            except Exception as e:
-                logger.error(f"FAISS index rebuild error: {e}")
-                faiss_index = None
+def embed_with_cache(texts: List[str]) -> Optional[np.ndarray]:
+    """Embed texts, reusing vectors already computed. Returns None when no embedding model is available."""
+    models = (CONFIG["provider"], CONFIG["ollama_embed_model"], CONFIG["embedding_model"])
+    keys = [(*models, hashlib.sha256(t.encode()).digest()) for t in texts]
+    if len(embedding_cache) > 5000:
+        embedding_cache.clear()
+    missing = {k: t for k, t in zip(keys, texts) if k not in embedding_cache}
+    if missing:
+        vectors = compute_embeddings(list(missing.values()))
+        if vectors is None:
+            return None
+        embedding_cache.update(zip(missing, vectors))
+    return np.array([embedding_cache[k] for k in keys])
 
 
-def search_similar_chunks(query: str, top_k: int = 5) -> List[Dict[str, Any]]:
-    """Search knowledge corpus using hybrid dense + sparse search with similarity scores."""
-    if not chunk_store:
+def search_similar_chunks(query: str, chunks: List[Dict[str, Any]], top_k: int = 5) -> List[Dict[str, Any]]:
+    """Rank the given chunks by dense similarity, or by TF-IDF when no embedding model is available."""
+    if not chunks:
         return []
 
     results = []
+    texts = [c["text"] for c in chunks]
 
-    # 1. Try Dense Vector Search (Ollama / Dense FAISS or NumPy)
-    q_vec = compute_embeddings([query])
-    if q_vec is not None and vector_store is not None and len(vector_store) == len(chunk_store):
-        try:
-            if faiss_index is not None:
-                scores, ids = faiss_index.search(q_vec, min(top_k, len(chunk_store)))
-                for score, idx in zip(scores[0], ids[0]):
-                    if 0 <= idx < len(chunk_store):
-                        results.append({
-                            "chunk": chunk_store[idx],
-                            "score": float(score),
-                            "method": "dense_faiss_ollama"
-                        })
-            else:
-                sims = np.dot(vector_store, q_vec.T).squeeze()
-                if sims.ndim == 0:
-                    sims = np.array([sims])
-                top_indices = np.argsort(sims)[::-1][:top_k]
-                for idx in top_indices:
-                    results.append({
-                        "chunk": chunk_store[idx],
-                        "score": float(sims[idx]),
-                        "method": "dense_cosine_ollama"
-                    })
-        except Exception as e:
-            logger.warning(f"Dense vector search failed: {e}")
+    # 1. Dense search
+    try:
+        vectors = embed_with_cache(texts + [query])
+        if vectors is not None:
+            sims = vectors[:-1] @ vectors[-1]
+            for idx in np.argsort(sims)[::-1][:top_k]:
+                results.append({"chunk": chunks[idx], "score": float(sims[idx]), "method": "dense_cosine"})
+    except Exception as e:
+        logger.warning(f"Dense vector search failed: {e}")
 
-    # 2. Sparse / TF-IDF Search (High-speed fallback & keyword booster)
-    if not results and tfidf_vectorizer and tfidf_matrix is not None:
+    # 2. TF-IDF search
+    if not results and HAS_SKLEARN:
         try:
-            q_tfidf = tfidf_vectorizer.transform([query])
-            sims = cosine_similarity(q_tfidf, tfidf_matrix).squeeze()
-            if sims.ndim == 0:
-                sims = np.array([sims])
-            top_indices = np.argsort(sims)[::-1][:top_k]
-            for idx in top_indices:
-                score = float(sims[idx])
-                if score > 0.01:
-                    results.append({
-                        "chunk": chunk_store[idx],
-                        "score": score,
-                        "method": "sparse_tfidf"
-                    })
-        except Exception as e:
-            logger.error(f"TF-IDF search error: {e}")
+            vectorizer = TfidfVectorizer(ngram_range=(1, 2), stop_words="english", max_features=10000)
+            matrix = vectorizer.fit_transform(texts)
+            sims = cosine_similarity(vectorizer.transform([query]), matrix)[0]
+            for idx in np.argsort(sims)[::-1][:top_k]:
+                if sims[idx] > 0.01:
+                    results.append({"chunk": chunks[idx], "score": float(sims[idx]), "method": "sparse_tfidf"})
+        except ValueError as e:  # for example, only stop words
+            logger.warning(f"TF-IDF search failed: {e}")
 
     # 3. Simple Keyword Match Fallback if all else fails
     if not results:
         q_words = set(re.findall(r"\w+", query.lower()))
         scored = []
-        for c in chunk_store:
+        for c in chunks:
             c_words = set(re.findall(r"\w+", c["text"].lower()))
             overlap = len(q_words & c_words)
             if overlap > 0:
@@ -540,12 +483,15 @@ If the context lacks specific information, state the gap clearly and provide ana
     return response_text
 
 
-def retrieval_engine() -> str:
+def retrieval_engine(ollama_online: bool) -> str:
     """Name the retrieval method that the next query will try first."""
-    if not chunk_store:
-        return "No documents indexed"
-    if vector_store is not None and len(vector_store) == len(chunk_store):
-        return "Dense embeddings (FAISS)" if faiss_index is not None else "Dense embeddings (NumPy)"
+    provider = CONFIG["provider"]
+    if (
+        (provider in ("ollama", "auto") and ollama_online)
+        or (provider in ("openai", "auto") and get_openai_client())
+        or (provider in ("gemini", "auto") and get_gemini_client())
+    ):
+        return "Dense embeddings"
     return "TF-IDF keyword search"
 
 
@@ -569,12 +515,9 @@ def health():
         "system": "AIDA Intelligence Platform",
         "version": "2.0.0",
         "uptime_seconds": round(time.time() - START_TIME, 1),
-        "vectors": len(chunk_store),
-        "documents": len(doc_registry),
-        "chunks": len(chunk_store),
         "active_provider": active_llm,
         "ollama": ollama_stat,
-        "vector_engine": retrieval_engine(),
+        "vector_engine": retrieval_engine(ollama_stat["online"]),
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
 
@@ -606,32 +549,9 @@ def configure_ollama(req: OllamaConfigReq):
     return {"message": "Ollama configuration updated", "config": get_ollama_status()}
 
 
-@app.get("/stats")
-def get_stats():
-    """System statistics and capacity metrics."""
-    total_tokens = sum(c.get("token_count", 0) for c in chunk_store)
-    total_entities = sum(sum(len(v) for v in c.get("entities", {}).values()) for c in chunk_store)
-    return {
-        "vectors": len(chunk_store),
-        "documents": len(doc_registry),
-        "chunks": len(chunk_store),
-        "total_tokens": total_tokens,
-        "total_entities_detected": total_entities,
-        "provider": CONFIG["provider"],
-        "ollama": get_ollama_status(),
-        "embedding_model": CONFIG["embedding_model"],
-        "embedding_dim": CONFIG["embedding_dim"],
-        "chunk_size": CONFIG["chunk_size"],
-        "chunk_overlap": CONFIG["chunk_overlap"],
-        "top_k": CONFIG["top_k"],
-        "has_faiss": HAS_FAISS,
-        "has_pypdf": HAS_PYPDF,
-    }
-
-
 @app.post("/upload")
 async def upload_document(file: UploadFile = File(...)):
-    """Upload and ingest a document (.pdf, .docx, .txt, .csv, .json, .md)."""
+    """Extract text and return it as chunks. Nothing is stored: the browser keeps the chunks."""
     t0 = time.time()
     filename = file.filename or "unnamed_file.txt"
     raw = await file.read()
@@ -671,12 +591,6 @@ async def upload_document(file: UploadFile = File(...)):
 
     # Chunk text
     new_chunks = chunk_text(text, filename)
-    chunk_store[:] = [c for c in chunk_store if c["source"] != filename]  # re-upload replaces
-    chunk_store.extend(new_chunks)
-
-    # Rebuild index
-    rebuild_index()
-
     elapsed = round(time.time() - t0, 2)
     doc_meta = {
         "name": filename,
@@ -687,12 +601,9 @@ async def upload_document(file: UploadFile = File(...)):
         "status": "Indexed",
         "elapsed_s": elapsed,
         "preview": text[:300] + "..." if len(text) > 300 else text,
-        "entity_counts": sum(len(v) for c in new_chunks for v in c.get("entities", {}).values())
+        "entity_counts": sum(len(v) for c in new_chunks for v in c.get("entities", {}).values()),
+        "chunks_data": new_chunks,
     }
-
-    # Avoid duplicate doc registry names
-    doc_registry[:] = [d for d in doc_registry if d["name"] != filename]
-    doc_registry.append(doc_meta)
 
     logger.info(f"Ingested '{filename}' → {len(new_chunks)} chunks, {doc_meta['tokens']} tokens in {elapsed}s")
     return {
@@ -704,8 +615,16 @@ async def upload_document(file: UploadFile = File(...)):
     }
 
 
+class Chunk(BaseModel):
+    chunk_id: int
+    source: str
+    text: str
+    entities: Dict[str, List[str]] = {}
+
+
 class QueryRequest(BaseModel):
     query: str
+    chunks: List[Chunk] = Field(default=[], max_length=2000)
     top_k: Optional[int] = 5
     filter_source: Optional[str] = None
 
@@ -720,11 +639,8 @@ async def query_corpus(req: QueryRequest):
     top_k = req.top_k or CONFIG["top_k"]
     t0 = time.time()
 
-    matched = search_similar_chunks(q, top_k=top_k)
-
-    # Filter by source if requested
-    if req.filter_source:
-        matched = [m for m in matched if m["chunk"]["source"] == req.filter_source]
+    chunks = [c.model_dump() for c in req.chunks if not req.filter_source or c.source == req.filter_source]
+    matched = search_similar_chunks(q, chunks, top_k=top_k)
 
     citations = []
     context_parts = []
@@ -756,52 +672,8 @@ async def query_corpus(req: QueryRequest):
     }
 
 
-@app.get("/documents")
-def list_documents():
-    """Retrieve list of all ingested documents."""
-    return {
-        "documents": doc_registry,
-        "total_documents": len(doc_registry),
-        "total_chunks": len(chunk_store),
-    }
-
-
-@app.delete("/documents/{filename}")
-def delete_document(filename: str):
-    """Remove a document from the corpus and rebuild index."""
-    global chunk_store, doc_registry
-    prev_chunk_count = len(chunk_store)
-    chunk_store = [c for c in chunk_store if c["source"] != filename]
-    doc_registry = [d for d in doc_registry if d["name"] != filename]
-
-    rebuild_index()
-    removed_chunks = prev_chunk_count - len(chunk_store)
-    logger.info(f"Removed document '{filename}' (-{removed_chunks} chunks)")
-
-    return {
-        "message": f"Document '{filename}' deleted",
-        "removed_chunks": removed_chunks,
-        "remaining_documents": len(doc_registry),
-        "remaining_chunks": len(chunk_store)
-    }
-
-
-@app.get("/documents/{filename}/preview")
-def preview_document(filename: str):
-    """Retrieve all chunks and extracted entities for a document."""
-    chunks = [c for c in chunk_store if c["source"] == filename]
-    if not chunks:
-        raise HTTPException(status_code=404, detail="Document not found")
-    return {
-        "filename": filename,
-        "chunk_count": len(chunks),
-        "chunks": chunks
-    }
-
-
-@app.get("/intel/entities")
-def get_extracted_entities():
-    """Get aggregated entity breakdown for the intelligence hub."""
+def extract_entity_summary(chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Count each entity across the given chunks, grouped by type."""
     entities_by_type: Dict[str, Dict[str, int]] = {
         "organizations": {},
         "threat_actors": {},
@@ -812,7 +684,7 @@ def get_extracted_entities():
         "domains": {},
     }
 
-    for c in chunk_store:
+    for c in chunks:
         ents = c.get("entities", {})
         for cat, items in ents.items():
             if cat in entities_by_type:
@@ -828,30 +700,29 @@ def get_extracted_entities():
     }
 
 
-@app.get("/intel/graph")
-def get_knowledge_graph():
-    """Generate dynamic node and edge graph data for the relational knowledge map."""
+def build_knowledge_graph(chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Link each document to the entities found in it."""
     nodes = []
     edges = []
     node_id_map = {}
 
     # 1. Document Nodes
-    for i, doc in enumerate(doc_registry):
+    for i, (name, count) in enumerate(Counter(c["source"] for c in chunks).items()):
         nid = f"doc_{i}"
-        node_id_map[doc["name"]] = nid
+        node_id_map[name] = nid
         nodes.append({
             "id": nid,
-            "label": doc["name"],
+            "label": name,
             "type": "document",
             "size": 16,
             "color": "#4edea3",
-            "chunks": doc.get("chunks", 1),
+            "chunks": count,
         })
 
     # 2. Entity Nodes & Edges to Documents
     entity_counts = {}
     entity_to_docs = {}
-    for c in chunk_store:
+    for c in chunks:
         src = c["source"]
         for cat, items in c.get("entities", {}).items():
             for item in items:
@@ -920,64 +791,15 @@ def get_knowledge_graph():
     return {"nodes": nodes, "edges": edges, "is_sample": False}
 
 
-class DossierRequest(BaseModel):
-    title: Optional[str] = "Intelligence Briefing Dossier"
-    classification: Optional[str] = "INTERNAL"
-    include_entities: Optional[bool] = True
-    include_citations: Optional[bool] = True
+class IntelRequest(BaseModel):
+    chunks: List[Chunk] = Field(default=[], max_length=2000)
 
 
-@app.post("/export/dossier")
-def export_dossier(req: DossierRequest):
-    """Generate a structured, publication-ready intelligence dossier."""
-    total_docs = len(doc_registry)
-    total_chunks = len(chunk_store)
-    entities = get_extracted_entities()["entities"]
-
-    doc_list_md = "\n".join([f"- **{d['name']}** ({d['chunks']} chunks, ingested {d['ingested_at']})" for d in doc_registry]) or "- *No documents currently ingested.*"
-
-    threats = ", ".join([e["name"] for e in entities.get("threat_actors", [])[:6]]) or "No specific threat actors cataloged."
-    cves = ", ".join([e["name"] for e in entities.get("cves", [])[:6]]) or "No CVE identifiers cataloged."
-    financials = ", ".join([e["name"] for e in entities.get("financials", [])[:6]]) or "No financial anomalies identified."
-
-    report_markdown = f"""# {req.title.upper()}
-**Label:** {req.classification}  
-**Date of Assessment:** {datetime.now().strftime("%B %d, %Y - %H:%M UTC")}  
-**System Origin:** AIDA AI Intelligence Document Analyzer (v2.0)  
-
----
-
-## 1. Executive Summary
-This intelligence dossier consolidates multi-source document ingestion, automated entity correlation, and semantic vector indexing across **{total_docs} primary intelligence sources** ({total_chunks} indexed context vectors).
-
-## 2. Ingested Evidence Inventory
-{doc_list_md}
-
-## 3. Threat Matrix & Key Indicators
-- **Threat Actors & Groups Identified:** {threats}
-- **Vulnerabilities (CVEs):** {cves}
-- **Financial & Transaction Signatures:** {financials}
-
-## 4. Entity Correlation & Relational Distribution
-- **Organizations Detected:** {len(entities.get("organizations", []))} entities
-- **Cyber IOCs (IPs/Domains):** {len(entities.get("ips", [])) + len(entities.get("domains", []))} endpoints
-- **Jurisdictions / Locations:** {len(entities.get("locations", []))} locales
-
----
-*Report generated automatically by AIDA RAG Engine. Verification against source documents recommended.*
-"""
-    return {
-        "title": req.title,
-        "classification": req.classification,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "markdown": report_markdown,
-        "summary": {
-            "documents_count": total_docs,
-            "chunks_count": total_chunks,
-            "threat_actor_count": len(entities.get("threat_actors", [])),
-            "cve_count": len(entities.get("cves", [])),
-        }
-    }
+@app.post("/intel/corpus")
+def analyze_corpus(req: IntelRequest):
+    """Summarise the entities in the visitor's documents and link them in a graph."""
+    chunks = [c.model_dump() for c in req.chunks]
+    return {**extract_entity_summary(chunks), "graph": build_knowledge_graph(chunks)}
 
 
 # ── Mount Static Frontend from web/ directory ────────────────────────
