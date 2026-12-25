@@ -55,6 +55,7 @@ class RAGEngine {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           query: queryText,
+          chunks: window.app ? window.app.allChunks() : [],
           top_k: parseInt(localStorage.getItem('aida_top_k') || '5'),
           filter_source: options.filterSource || null
         })

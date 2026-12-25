@@ -28,27 +28,11 @@
       "dest": "api/index.py"
     },
     {
-      "src": "/documents",
-      "dest": "api/index.py"
-    },
-    {
-      "src": "/documents/(.*)",
-      "dest": "api/index.py"
-    },
-    {
       "src": "/intel/(.*)",
       "dest": "api/index.py"
     },
     {
       "src": "/ollama/status",
-      "dest": "api/index.py"
-    },
-    {
-      "src": "/stats",
-      "dest": "api/index.py"
-    },
-    {
-      "src": "/export/(.*)",
       "dest": "api/index.py"
     },
     {
