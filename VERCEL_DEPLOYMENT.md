@@ -115,4 +115,4 @@ https://aida-document-analyzer.vercel.app
 ## ⚡ Serverless Persistence Note
 Vercel can send each request to a different server, and those servers do not share memory. AIDA therefore stores no documents on the server:
 - **Browser tab:** document chunks are kept in `sessionStorage` and sent with each question. They disappear when the tab closes.
-- **Cloud Firestore (optional):** if you add a Firebase config in **Settings**, AIDA also syncs document details, but not document text.
+- **Cloud Firestore (optional):** if you add a Firebase config in **Settings**, AIDA also syncs document details and a 300-character preview, but not the full text.
