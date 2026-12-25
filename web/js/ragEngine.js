@@ -66,6 +66,7 @@ class RAGEngine {
 
       const data = await res.json();
       this.activeCitations = data.citations || [];
+      if (window.app) window.app.recordQuery(data);
       this.messages[thinkingIdx] = {
         role: 'assistant',
         content: data.answer,
@@ -85,7 +86,6 @@ class RAGEngine {
         role: 'assistant',
         content: fallbackResult.answer,
         citations: fallbackResult.citations,
-        latency_ms: 12,
         isFallback: true,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
@@ -162,7 +162,7 @@ class RAGEngine {
         `;
       } else {
         const hasCitations = m.citations && m.citations.length > 0;
-        const confidencePct = hasCitations ? Math.round(m.citations[0].score * 100) : 92;
+        const confidencePct = hasCitations ? Math.round(m.citations[0].score * 100) : null;
 
         return `
           <div class="chat-msg ai">
@@ -177,9 +177,9 @@ class RAGEngine {
                 <div class="msg-text">${this.formatMarkdown(m.content)}</div>
                 <div class="msg-meta-row">
                   <div style="display:flex; align-items:center; gap:10px;">
-                    <span class="confidence-chip">
-                      <span style="font-size:10px;">●</span> Conf: ${confidencePct}%
-                    </span>
+                    ${hasCitations ? `<span class="confidence-chip">
+                      <span style="font-size:10px;">●</span> Top match: ${confidencePct}%
+                    </span>` : ''}
                     ${m.latency_ms ? `<span>· ${m.latency_ms}ms</span>` : ''}
                     ${hasCitations ? `<span>· ${m.citations.length} citations</span>` : ''}
                   </div>

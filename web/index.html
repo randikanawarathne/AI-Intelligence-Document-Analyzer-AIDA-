@@ -29,13 +29,13 @@
       <h2 class="auth-title">AIDA Intelligence Terminal</h2>
       <p class="auth-subtitle">AI Intelligence Document Analyzer & Security RAG</p>
       <div>
-        <span class="clearance-badge">🔒 CLASSIFICATION: TOP SECRET // NOFORN</span>
+        <span class="clearance-badge">Portfolio demo · fictional sample data</span>
       </div>
     </div>
 
     <!-- Quick Demo Login Button -->
     <button class="auth-demo-btn" onclick="app.quickDemoLogin()">
-      <span>⚡ Instant Demo Access (Lead Analyst)</span>
+      <span>⚡ Open the demo (no account needed)</span>
     </button>
 
     <div class="auth-divider">OR AUTHENTICATE WITH CREDENTIALS</div>
@@ -54,11 +54,11 @@
     <form class="auth-form" id="auth-login-form">
       <div>
         <label class="form-label">Analyst Email</label>
-        <input type="email" class="form-input" id="auth-email" placeholder="analyst@agency.gov" value="dr.vance@aida.intel" required>
+        <input type="email" class="form-input" id="auth-email" placeholder="you@example.com" required>
       </div>
       <div>
         <label class="form-label">Security Passphrase</label>
-        <input type="password" class="form-input" id="auth-password" placeholder="••••••••" value="analyst2026" required>
+        <input type="password" class="form-input" id="auth-password" placeholder="••••••••" required>
       </div>
       <button type="submit" class="btn-primary" style="width:100%; justify-content:center; padding:11px;">
         AUTHENTICATE & ENTER →
@@ -73,7 +73,7 @@
       </div>
       <div>
         <label class="form-label">Official Email</label>
-        <input type="email" class="form-input" id="signup-email" placeholder="j.doe@agency.gov" required>
+        <input type="email" class="form-input" id="signup-email" placeholder="you@example.com" required>
       </div>
       <div>
         <label class="form-label">Create Passphrase (min 6 chars)</label>
@@ -133,7 +133,6 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
         </span>
         <span>Intel Hub</span>
-        <span class="nav-badge alert">LIVE</span>
       </a>
 
       <a class="nav-item" data-view="workspace">
@@ -198,7 +197,7 @@
       <div class="topbar-right">
         <div class="telemetry-pill">
           <span>MODEL:</span>
-          <span class="val" id="topbar-model-pill">Hybrid Neural RAG</span>
+          <span class="val" id="topbar-model-pill">Checking...</span>
         </div>
 
         <!-- Light / Dark Theme Toggle Button -->
@@ -224,7 +223,7 @@
         <div class="page-header">
           <div>
             <h1 class="page-title">AIDA Strategic Overview</h1>
-            <p class="page-subtitle">Production-grade AI Intelligence Document Analyzer. Correlating document intelligence, cybersecurity threats, and relational vector topologies.</p>
+            <p class="page-subtitle">Upload documents, ask questions in plain language, and get answers with cited passages.</p>
           </div>
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
             <button class="btn-outline" onclick="app.loadSampleIntelCorpus()">LOAD SAMPLE INTEL CORPUS</button>
@@ -236,11 +235,11 @@
         <div class="metric-grid">
           <div class="metric-card" style="--card-color: var(--emerald);">
             <div class="metric-label">
-              <span>Total Vectors Indexed</span>
+              <span>Chunks Indexed</span>
               <span>⚡</span>
             </div>
-            <div class="metric-value" id="metric-total-vectors">1,248</div>
-            <div class="metric-sub">Across active FAISS vector space</div>
+            <div class="metric-value" id="metric-total-vectors">0</div>
+            <div class="metric-sub" data-engine>No documents indexed</div>
           </div>
 
           <div class="metric-card" style="--card-color: var(--blue);">
@@ -248,26 +247,26 @@
               <span>Documents Ingested</span>
               <span>📄</span>
             </div>
-            <div class="metric-value" id="metric-total-docs">3</div>
-            <div class="metric-sub">Multi-source corpus cataloged</div>
+            <div class="metric-value" id="metric-total-docs">0</div>
+            <div class="metric-sub">In the current corpus</div>
           </div>
 
           <div class="metric-card" style="--card-color: var(--crimson);">
             <div class="metric-label">
-              <span>Active Threat Alerts</span>
+              <span>Threat Indicators</span>
               <span>⚠</span>
             </div>
-            <div class="metric-value">4</div>
-            <div class="metric-sub">1 critical financial anomaly</div>
+            <div class="metric-value" id="metric-threats">0</div>
+            <div class="metric-sub">Threat actors and CVEs found in documents</div>
           </div>
 
           <div class="metric-card" style="--card-color: var(--indigo);">
             <div class="metric-label">
-              <span>Avg Retrieval Latency</span>
+              <span>Last Query Time</span>
               <span>⏱</span>
             </div>
-            <div class="metric-value">3.2<span style="font-size:16px; color:var(--text-muted); font-weight:600;">ms</span></div>
-            <div class="metric-sub">Cosine similarity search</div>
+            <div class="metric-value" data-latency>–</div>
+            <div class="metric-sub">Retrieval plus answer</div>
           </div>
         </div>
 
@@ -294,7 +293,7 @@
           <div class="quick-action-card" onclick="app.switchView('systems')">
             <div class="action-icon-wrap">⚙️</div>
             <div class="action-card-title">System Telemetry</div>
-            <div class="action-card-desc">Inspect real-time FastAPI metrics, FAISS vector performance, and live terminal logs.</div>
+            <div class="action-card-desc">Check backend status, the active retrieval method, and this session's activity.</div>
           </div>
         </div>
 
@@ -323,19 +322,19 @@
             <div class="arch-step-box">
               <span class="step-num">STAGE 04</span>
               <span class="step-name">Vector Embeddings</span>
-              <span class="step-sub">Ada-002 / Gemini / TF-IDF</span>
+              <span class="step-sub">Dense model, or TF-IDF</span>
             </div>
             <div class="arch-arrow">→</div>
             <div class="arch-step-box">
               <span class="step-num">STAGE 05</span>
-              <span class="step-name">FAISS Vector DB</span>
-              <span class="step-sub">Cosine IndexFlatIP</span>
+              <span class="step-name">Similarity Search</span>
+              <span class="step-sub">Cosine similarity</span>
             </div>
             <div class="arch-arrow">→</div>
             <div class="arch-step-box">
               <span class="step-num">STAGE 06</span>
-              <span class="step-name">Intelligence Reasoning</span>
-              <span class="step-sub">GPT-4o / Gemini / Hybrid</span>
+              <span class="step-name">Answer Generation</span>
+              <span class="step-sub">LLM, or extracted sentences</span>
             </div>
           </div>
         </div>
@@ -364,7 +363,7 @@
             <div class="graph-header">
               <div>
                 <div class="bento-title">Relational Knowledge Map</div>
-                <div class="bento-sub">Physics Topology v4.2</div>
+                <div class="bento-sub">Shows example data until you upload documents</div>
               </div>
             </div>
 
@@ -389,17 +388,16 @@
           <div class="bento-card alerts-card">
             <div class="card-title-row">
               <div>
-                <div class="bento-title">Critical Threat Alerts</div>
-                <div class="bento-sub">Real-Time Corroboration</div>
+                <div class="bento-title">Sample Investigations</div>
+                <div class="bento-sub">Load the sample corpus, then pick one</div>
               </div>
-              <span class="nav-badge alert">04 ACTIVE</span>
+              <span class="nav-badge alert">SAMPLES</span>
             </div>
 
             <div class="alert-feed-list">
               <div class="alert-item" style="--alert-color: var(--crimson);" onclick="app.pivotQuery('APT29')">
                 <div class="alert-meta">
                   <span class="alert-tag">High Risk Threat</span>
-                  <span class="alert-time">2m ago</span>
                 </div>
                 <div class="alert-title">APT29 Credential Harvesting</div>
                 <div class="alert-desc">Active exploitation of CVE-2024-38812 detected originating from VPN node 194.26.29.112.</div>
@@ -409,7 +407,6 @@
               <div class="alert-item" style="--alert-color: var(--amber);" onclick="app.pivotQuery('Project Bluebird')">
                 <div class="alert-meta">
                   <span class="alert-tag" style="color:var(--amber);">Financial Anomaly</span>
-                  <span class="alert-time">14m ago</span>
                 </div>
                 <div class="alert-title">Unauthorized Wire Transfer</div>
                 <div class="alert-desc">$12.8M EUR routed to Swiss Bank Zurich shell entity bypassing standard procurement rules.</div>
@@ -419,7 +416,6 @@
               <div class="alert-item" style="--alert-color: var(--purple);" onclick="app.pivotQuery('CISA')">
                 <div class="alert-meta">
                   <span class="alert-tag" style="color:var(--purple);">Advisory Alert</span>
-                  <span class="alert-time">1h ago</span>
                 </div>
                 <div class="alert-title">Infrastructure Vulnerability</div>
                 <div class="alert-desc">Joint CISA/FBI bulletin on energy grid targeting across US and European nodes.</div>
@@ -527,7 +523,7 @@
               </div>
               <div class="chat-input-controls">
                 <div class="chat-context-hint">
-                  <span>⚡ Semantic RAG active · Top-K: 5</span>
+                  <span>⚡ Top-K: 5</span>
                 </div>
                 <div style="display:flex; gap:8px;">
                   <button class="btn-outline" style="padding:4px 10px; font-size:11px;" onclick="app.toggleMobileCitations()">
@@ -597,19 +593,15 @@
             <div class="card-title-row">
               <div>
                 <div class="bento-title">Vector Store Status</div>
-                <div class="bento-sub">FAISS IndexFlatIP</div>
+                <div class="bento-sub">Cosine similarity</div>
               </div>
               <span class="status-dot"></span>
             </div>
 
             <div style="display:flex; flex-direction:column; gap:12px; margin-top:8px;">
               <div style="display:flex; justify-content:space-between; font-size:12px;">
-                <span style="color:var(--text-muted);">Embedding Engine:</span>
-                <span style="color:var(--emerald); font-weight:700;">text-embedding-3-small</span>
-              </div>
-              <div style="display:flex; justify-content:space-between; font-size:12px;">
-                <span style="color:var(--text-muted);">Dimensions:</span>
-                <span style="font-family:var(--font-mono); color:var(--text-bright); font-weight:700;">1,536</span>
+                <span style="color:var(--text-muted);">Retrieval method:</span>
+                <span style="color:var(--emerald); font-weight:700;" data-engine>–</span>
               </div>
               <div style="display:flex; justify-content:space-between; font-size:12px;">
                 <span style="color:var(--text-muted);">Index Type:</span>
@@ -656,9 +648,9 @@
         <div class="page-header">
           <div>
             <h1 class="page-title">Systems Health & Diagnostics</h1>
-            <p class="page-subtitle">Real-time performance metrics, vector store distribution, and live system logs.</p>
+            <p class="page-subtitle">Backend status, retrieval method, and activity for this session.</p>
           </div>
-          <button class="btn-outline" onclick="app.showToast('Diagnostics complete: All subsystems nominal', 'success')">
+          <button class="btn-outline" onclick="app.runDiagnostics()">
             RUN DIAGNOSTICS
           </button>
         </div>
@@ -670,34 +662,34 @@
                 <div class="bento-title">FastAPI Backend</div>
                 <div class="bento-sub">REST Layer · Port 8000</div>
               </div>
-              <span class="badge-status indexed"><span class="status-dot"></span> HEALTHY</span>
+
             </div>
-            <div style="font-size:28px; font-weight:800; color:var(--emerald); font-family:var(--font-display); margin:12px 0 4px;">99.98%</div>
-            <div style="font-size:11px; color:var(--text-muted);">Throughput & uptime rate</div>
+            <div style="font-size:28px; font-weight:800; color:var(--emerald); font-family:var(--font-display); margin:12px 0 4px;" id="sys-uptime">–</div>
+            <div style="font-size:11px; color:var(--text-muted);">Time since this server instance started</div>
           </div>
 
           <div class="bento-card">
             <div class="card-title-row">
               <div>
-                <div class="bento-title">FAISS Vector Space</div>
-                <div class="bento-sub">IndexFlatIP / Cosine</div>
+                <div class="bento-title">Retrieval</div>
+                <div class="bento-sub" data-engine>–</div>
               </div>
-              <span class="badge-status indexed"><span class="status-dot"></span> ACTIVE</span>
+
             </div>
-            <div style="font-size:28px; font-weight:800; color:var(--blue); font-family:var(--font-display); margin:12px 0 4px;">3.2ms</div>
-            <div style="font-size:11px; color:var(--text-muted);">Avg Cosine Similarity Latency</div>
+            <div style="font-size:28px; font-weight:800; color:var(--blue); font-family:var(--font-display); margin:12px 0 4px;" data-latency>–</div>
+            <div style="font-size:11px; color:var(--text-muted);">Last query time</div>
           </div>
 
           <div class="bento-card">
             <div class="card-title-row">
               <div>
-                <div class="bento-title">Embedding Engine</div>
-                <div class="bento-sub">Multi-Provider LLM RAG</div>
+                <div class="bento-title">Answer Generation</div>
+                <div class="bento-sub">Active provider</div>
               </div>
-              <span class="badge-status indexed"><span class="status-dot"></span> READY</span>
+
             </div>
-            <div style="font-size:28px; font-weight:800; color:var(--indigo); font-family:var(--font-display); margin:12px 0 4px;">128k</div>
-            <div style="font-size:11px; color:var(--text-muted);">Token processing capacity/min</div>
+            <div style="font-size:18px; font-weight:800; color:var(--indigo); font-family:var(--font-display); margin:12px 0 4px;" id="sys-provider">–</div>
+            <div style="font-size:11px; color:var(--text-muted);">Uses extracted sentences when no LLM is connected</div>
           </div>
         </div>
 
@@ -710,9 +702,9 @@
                 <div class="t-dot" style="background:#ffbd2e;"></div>
                 <div class="t-dot" style="background:#27c93f;"></div>
               </div>
-              <span style="font-size:11px; color:#94a3b8; font-family:var(--font-mono);">aida-telemetry-stream — real-time</span>
+              <span style="font-size:11px; color:#94a3b8; font-family:var(--font-mono);">session activity</span>
             </div>
-            <button class="mini-action-btn" style="color:#94a3b8;" onclick="app.initSampleLogs(); app.showToast('Terminal logs cleared', 'info');">Clear Logs</button>
+            <button class="mini-action-btn" style="color:#94a3b8;" onclick="app.logs = []; app.renderLogs(); app.showToast('Terminal logs cleared', 'info');">Clear Logs</button>
           </div>
           <div class="terminal-body" id="systems-terminal-body"></div>
         </div>
@@ -773,7 +765,7 @@
             <select class="form-select" id="settings-provider-select">
               <option value="ollama" selected>🦙 Ollama Local LLM (Zero API Key)</option>
               <option value="auto">Auto (Ollama > OpenAI > Gemini > Fallback)</option>
-              <option value="fallback">Built-in Extractive Hybrid Neural Engine</option>
+              <option value="fallback">Built-in extractive answers (no LLM)</option>
               <option value="openai">OpenAI (GPT-4o / GPT-4o-mini)</option>
               <option value="gemini">Google Gemini (Gemini 2.0 / 1.5 Flash)</option>
             </select>
@@ -871,12 +863,10 @@
         <input type="text" class="form-input" id="dossier-title-input" value="AIDA Strategic Threat & Entity Briefing">
       </div>
       <div class="form-group">
-        <label class="form-label">Security Classification</label>
+        <label class="form-label">Document Label</label>
         <select class="form-select" id="dossier-classification-select">
-          <option value="CONFIDENTIAL // NOFORN">CONFIDENTIAL // NOFORN</option>
-          <option value="SECRET // LAW ENFORCEMENT SENSITIVE">SECRET // LAW ENFORCEMENT SENSITIVE</option>
-          <option value="INTERNAL OPERATIONAL INTELLIGENCE">INTERNAL OPERATIONAL INTELLIGENCE</option>
-          <option value="UNCLASSIFIED // FOR PUBLIC RELEASE">UNCLASSIFIED // FOR PUBLIC RELEASE</option>
+          <option value="INTERNAL">INTERNAL</option>
+          <option value="PUBLIC">PUBLIC</option>
         </select>
       </div>
       <p style="font-size:12px; color:var(--text-secondary); line-height:1.6;">

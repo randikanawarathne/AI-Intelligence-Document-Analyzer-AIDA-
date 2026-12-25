@@ -179,14 +179,21 @@ def chunk_text(text: str, source: str) -> List[Dict[str, Any]]:
 
 
 # ── Ollama Helper & Connection Inspector ──────────────────────────────
-def get_ollama_status() -> Dict[str, Any]:
-    """Check connectivity to local Ollama instance and query available models."""
+_ollama_retry_at = 0.0
+
+
+def get_ollama_status(force: bool = False) -> Dict[str, Any]:
+    """Check Ollama and list its models. After a failure, skip checks for 30 seconds unless forced."""
+    global _ollama_retry_at
     host = CONFIG.get("ollama_host", "http://localhost:11434").rstrip("/")
     try:
+        if not force and time.time() < _ollama_retry_at:
+            raise ConnectionError("recently offline")
         import httpx
         with httpx.Client(timeout=1.5) as client:
             resp = client.get(f"{host}/api/tags")
             if resp.status_code == 200:
+                _ollama_retry_at = 0.0
                 data = resp.json()
                 models = [m.get("name") for m in data.get("models", [])]
                 return {
@@ -198,6 +205,8 @@ def get_ollama_status() -> Dict[str, Any]:
                 }
     except Exception as e:
         logger.debug(f"Ollama check offline at {host}: {e}")
+        if time.time() >= _ollama_retry_at:
+            _ollama_retry_at = time.time() + 30
     return {
         "online": False,
         "host": host,
@@ -207,8 +216,14 @@ def get_ollama_status() -> Dict[str, Any]:
     }
 
 
+def ollama_available() -> bool:
+    return get_ollama_status()["online"]
+
+
 def compute_ollama_embeddings(texts: List[str]) -> Optional[np.ndarray]:
     """Generate dense embeddings using local Ollama model (e.g. nomic-embed-text or llama3.2)."""
+    if not ollama_available():
+        return None
     host = CONFIG.get("ollama_host", "http://localhost:11434").rstrip("/")
     model = CONFIG.get("ollama_embed_model") or CONFIG.get("ollama_model", "llama3.2")
     try:
@@ -313,6 +328,9 @@ def rebuild_index():
         faiss_index = None
         return
 
+    # Drop old vectors first, so a failed embedding call cannot leave stale ones behind
+    vector_store = None
+    faiss_index = None
     all_texts = [c["text"] for c in chunk_store]
 
     # Rebuild TF-IDF
@@ -426,7 +444,7 @@ If the context lacks specific information, state the gap clearly and provide ana
     provider = CONFIG.get("provider", "ollama")
 
     # 1. Try Ollama (Local & Preferred)
-    if provider in ("ollama", "auto"):
+    if provider in ("ollama", "auto") and ollama_available():
         host = CONFIG.get("ollama_host", "http://localhost:11434").rstrip("/")
         model = CONFIG.get("ollama_model", "llama3.2")
         try:
@@ -501,26 +519,34 @@ If the context lacks specific information, state the gap clearly and provide ana
                 all_ents.append(f"`{v}` ({cat.replace('_', ' ').title()})")
     ent_summary = ", ".join(list(dict.fromkeys(all_ents))[:8]) if all_ents else "None extracted in top chunks"
 
-    return f"""### 🛡️ AIDA Local Intelligence Synthesis
+    return f"""### Most relevant passages
 
-**Analytical Finding:**
-Based on semantic analysis of **{len(citations)} retrieved context chunk(s)** across the document corpus, the following key findings directly address: *"{query}"*:
+*No LLM is connected, so these sentences are quoted from the best-matching passages.*
 
 {chr(10).join(bullet_points)}
 
 ---
 
-**Detected Intelligence Entities & Indicators:**
+**Entities in these passages:**
 {ent_summary}
 
 ---
 
-**Confidence & Integrity:**
-- **Top Match Score:** {int(citations[0]['score'] * 100)}%
-- **Correlation Method:** {citations[0].get('method', 'Hybrid Neural Vector')}
-- **Corroborating Sources:** {", ".join(list(set(c['source'] for c in citations)))}
+**Retrieval:**
+- **Top match score:** {int(citations[0]['score'] * 100)}%
+- **Method:** {citations[0].get('method', 'unknown')}
+- **Sources:** {", ".join(list(set(c['source'] for c in citations)))}
 """
     return response_text
+
+
+def retrieval_engine() -> str:
+    """Name the retrieval method that the next query will try first."""
+    if not chunk_store:
+        return "No documents indexed"
+    if vector_store is not None and len(vector_store) == len(chunk_store):
+        return "Dense embeddings (FAISS)" if faiss_index is not None else "Dense embeddings (NumPy)"
+    return "TF-IDF keyword search"
 
 
 # ── API Endpoints ────────────────────────────────────────────────────
@@ -536,7 +562,7 @@ def health():
     elif (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")) and CONFIG.get("provider") == "gemini":
         active_llm = f"Google Gemini ({os.getenv('GEMINI_MODEL', 'gemini-1.5-flash')})"
     else:
-        active_llm = "AIDA Local Neural Engine"
+        active_llm = "Extracted sentences (no LLM connected)"
 
     return {
         "status": "online",
@@ -548,7 +574,7 @@ def health():
         "chunks": len(chunk_store),
         "active_provider": active_llm,
         "ollama": ollama_stat,
-        "vector_engine": "FAISS IndexFlatIP" if faiss_index is not None else "NumPy Cosine Space",
+        "vector_engine": retrieval_engine(),
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
 
@@ -556,7 +582,7 @@ def health():
 @app.get("/ollama/status")
 def ollama_status():
     """Returns real-time status and available models from local Ollama instance."""
-    return get_ollama_status()
+    return get_ollama_status(force=True)
 
 
 class OllamaConfigReq(BaseModel):
@@ -568,6 +594,8 @@ class OllamaConfigReq(BaseModel):
 @app.post("/ollama/configure")
 def configure_ollama(req: OllamaConfigReq):
     """Dynamically update Ollama host and model configuration."""
+    global _ollama_retry_at
+    _ollama_retry_at = 0.0
     if req.host:
         CONFIG["ollama_host"] = req.host.rstrip("/")
     if req.model:
@@ -643,6 +671,7 @@ async def upload_document(file: UploadFile = File(...)):
 
     # Chunk text
     new_chunks = chunk_text(text, filename)
+    chunk_store[:] = [c for c in chunk_store if c["source"] != filename]  # re-upload replaces
     chunk_store.extend(new_chunks)
 
     # Rebuild index
@@ -869,7 +898,7 @@ def get_knowledge_graph():
     # Add sample seed nodes if no documents uploaded yet
     if not nodes:
         sample_nodes = [
-            {"id": "s_aida", "label": "AIDA Neural Hub", "type": "core", "size": 22, "color": "#4edea3"},
+            {"id": "s_aida", "label": "AIDA (example)", "type": "core", "size": 22, "color": "#4edea3"},
             {"id": "s_cisa", "label": "CISA Advisory", "type": "organizations", "size": 14, "color": "#3b82f6"},
             {"id": "s_apt29", "label": "APT29 (Cozy Bear)", "type": "threat_actors", "size": 16, "color": "#f43f5e"},
             {"id": "s_cve", "label": "CVE-2024-38812", "type": "cves", "size": 13, "color": "#ef4444"},
@@ -893,7 +922,7 @@ def get_knowledge_graph():
 
 class DossierRequest(BaseModel):
     title: Optional[str] = "Intelligence Briefing Dossier"
-    classification: Optional[str] = "CONFIDENTIAL // LAW ENFORCEMENT SENSITIVE"
+    classification: Optional[str] = "INTERNAL"
     include_entities: Optional[bool] = True
     include_citations: Optional[bool] = True
 
@@ -912,7 +941,7 @@ def export_dossier(req: DossierRequest):
     financials = ", ".join([e["name"] for e in entities.get("financials", [])[:6]]) or "No financial anomalies identified."
 
     report_markdown = f"""# {req.title.upper()}
-**Classification:** {req.classification}  
+**Label:** {req.classification}  
 **Date of Assessment:** {datetime.now().strftime("%B %d, %Y - %H:%M UTC")}  
 **System Origin:** AIDA AI Intelligence Document Analyzer (v2.0)  
 

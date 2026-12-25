@@ -6,7 +6,7 @@
 class DossierExporter {
   generateMarkdown(data) {
     const title = data.title || 'AIDA INTELLIGENCE ASSESSMENT DOSSIER';
-    const classification = data.classification || 'CONFIDENTIAL // NOFORN';
+    const classification = data.classification || 'INTERNAL';
     const date = new Date().toUTCString();
     const docs = data.documents || [];
     const entities = data.entities || {};
@@ -20,7 +20,7 @@ class DossierExporter {
     const locList = (entities.locations || []).map(e => e.name || e).join(', ') || 'No locations cataloged.';
 
     return `# ${title}
-**CLASSIFICATION LEVEL:** ${classification}  
+**LABEL:** ${classification}  
 **DATE OF GENERATION:** ${date}  
 **ANALYST SYSTEM:** AIDA AI Intelligence Document Analyzer (v2.0)  
 
